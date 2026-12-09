@@ -5,8 +5,8 @@
 // slot too far back when dragged down the list), the zone under the last row
 // sends to the back, and every row has a step forward and a step back.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createBlankDesign, createNode, type Node } from "@hc/schema";
 import { useEditor } from "@/store/editor";
 
@@ -27,6 +27,14 @@ beforeEach(() => {
   const doc = createBlankDesign({ title: "t", width: 800, height: 600 });
   doc.pages[0].children.push(shape("a"), shape("b"), shape("c"));
   useEditor.getState().loadDoc(doc);
+});
+
+// Let React finish work a test left scheduled (a store change made outside
+// React), then unmount: left pending, it can run after the file's jsdom is
+// torn down and fail the run with "window is not defined".
+afterEach(async () => {
+  await act(async () => {});
+  cleanup();
 });
 
 describe("the layer panel", () => {

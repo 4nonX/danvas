@@ -5,8 +5,8 @@
 // load could be seen), the buttons follow the order kept for the person, and
 // the arrow keys with Alt move a button.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@/lib/i18n", () => ({ tr: (k: string) => k }));
 const saved: Record<string, unknown> = {};
@@ -39,6 +39,14 @@ beforeEach(() => {
   cleanup();
   for (const k of Object.keys(saved)) delete saved[k];
   try { localStorage.clear(); } catch { /* jsdom without storage */ }
+});
+
+// Let React finish work a test left scheduled (a store change made outside
+// React), then unmount: left pending, it can run after the file's jsdom is
+// torn down and fail the run with "window is not defined".
+afterEach(async () => {
+  await act(async () => {});
+  cleanup();
 });
 
 describe("the tool rail", () => {

@@ -3,8 +3,8 @@
 // The properties panel's rotation knob and size slider change the selected
 // element live and record a whole drag as one undo step.
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createBlankDesign, createNode, type Node } from "@hc/schema";
 import { useEditor } from "@/store/editor";
 
@@ -21,6 +21,15 @@ beforeEach(() => {
   doc.pages[0].children.push(createNode("shape", { id: "a", transform: { x: 100, y: 100, scaleX: 1, scaleY: 1, rotation: 0 }, size: { width: 200, height: 100 } } as Partial<Node>));
   useEditor.getState().loadDoc(doc);
   useEditor.getState().select(["a"]);
+});
+
+// The last step of each test (an undo) changes the store outside React, so a
+// re-render is still scheduled when the test returns. Let it run, then
+// unmount: left pending, it can fire after the file's jsdom is torn down and
+// fail the run with "window is not defined".
+afterEach(async () => {
+  await act(async () => {});
+  cleanup();
 });
 
 describe("geometry drag controls", () => {

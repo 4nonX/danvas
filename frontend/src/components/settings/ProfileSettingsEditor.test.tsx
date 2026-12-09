@@ -4,7 +4,7 @@
 // the format carries, with the stored values, and saves what was changed.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ExportProfile } from "@hc/sdk";
 
 vi.mock("@/lib/i18n", () => ({ tr: (k: string) => k }));
@@ -29,7 +29,13 @@ const label = {
 const profile = (settings: unknown) => ({ id: "p1", name: "Etikett 50x100", description: "", settings, isDefault: false, scope: "workspace" } as unknown as ExportProfile);
 const checkbox = (label: string) => screen.getByText(label).closest("label")!.querySelector("input") as HTMLInputElement;
 
-afterEach(cleanup);
+// Let React finish work a test left scheduled (a store change made outside
+// React), then unmount: left pending, it can run after the file's jsdom is
+// torn down and fail the run with "window is not defined".
+afterEach(async () => {
+  await act(async () => {});
+  cleanup();
+});
 
 describe("editing an export profile", () => {
   it("shows the stored print settings and saves a change", async () => {
