@@ -173,7 +173,7 @@ export function ToolRail({
       case "effects": return <PanelShell title={tr("editor.effects")}><EffectsPanel /></PanelShell>;
       case "animation": return <PanelShell title={tr("editor.animation")}><AnimationPanel /></PanelShell>;
       case "image": return <PanelShell title={tr("editor.edit")}><ImageEditPanel workspaceId={workspaceId} /></PanelShell>;
-      case "vectorize": return <PanelShell title={tr("editor.vectorize")}><VectorizePanel /></PanelShell>;
+      case "vectorize": return <PanelShell title={tr("editor.vectorize")}><VectorizePanel workspaceId={workspaceId} /></PanelShell>;
       default: return null;
     }
   })();

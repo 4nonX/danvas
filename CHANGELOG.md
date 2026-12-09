@@ -2,6 +2,16 @@
 
 All notable changes to danvas are listed here, newest first. Versions follow the `VERSION` file. After 0.1.10 no part of a version goes past 9: the next release is 0.2.0. Self-hosters upgrade by swapping the binary; every release keeps existing designs openable (see the zero data loss rules in `CLAUDE.md`).
 
+## 2.0.1 (2026-12-09)
+
+### Added
+
+- **AI redraw in Vectorize.** On an instance whose operator runs an image-to-SVG model (for example baidu/Unlimited-SVG served by vLLM), the Vectorize panel offers **AI redraw** next to **Trace**: the image, exactly as it shows on the canvas, is drawn again by the model as separate, editable shapes. **Graphic** or **Photo** picks the model's sampling; the result is shown for review and replaces the image only on **Convert to vector**. The redraw runs as a job with progress, one at a time per person. Set up with `VECTORIZER_URL` (and optionally `VECTORIZER_MODEL`, `VECTORIZER_TIMEOUT`, `VECTORIZER_CONCURRENCY`); without it nothing changes.
+
+### Upgrading
+
+- No schema change and no migration: a redraw becomes the same frames, groups and shapes the editor already has. New API routes `GET /api/v1/ai/vectorize/status` and `POST /api/v1/ai/vectorize` (job, polled at `/api/v1/jobs/:id`).
+
 ## 2.0.0 (2026-11-06)
 
 ### Changed
