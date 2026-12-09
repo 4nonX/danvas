@@ -64,6 +64,7 @@ import (
 	"hycanvas/backend/internal/templates"
 	"hycanvas/backend/internal/uiprefs"
 	"hycanvas/backend/internal/uploads"
+	"hycanvas/backend/internal/vectorizer"
 	"hycanvas/backend/internal/webui"
 	"hycanvas/backend/internal/whiteboard"
 	"hycanvas/backend/internal/workspacefonts"
@@ -434,6 +435,7 @@ func main() {
 			Canva:          canvaSvc,
 			CanvaImport:    canvaImportSvc,
 			AIStudio:       aiStudioSvc,
+			Vectorizer:     vectorizerFromEnv(logger),
 			Uploads:        uploadsSvc,
 			Realtime:       rtHub,
 			Audience:       audienceSvc,
@@ -619,6 +621,21 @@ func localesDir() string {
 		return "locales"
 	}
 	return ""
+}
+
+// vectorizerFromEnv reads the optional AI redraw model server
+// (VECTORIZER_URL and friends) and logs any value it had to ignore. Unset
+// leaves the feature off.
+func vectorizerFromEnv(logger *slog.Logger) *vectorizer.Client {
+	cfg, problems := vectorizer.FromEnv()
+	for _, p := range problems {
+		logger.Warn("vectorizer setting ignored", "reason", p)
+	}
+	if cfg.URL == "" {
+		return nil
+	}
+	logger.Info("AI redraw enabled", "url", cfg.URL, "model", cfg.Model, "timeout", cfg.Timeout.String(), "concurrency", cfg.Concurrency)
+	return vectorizer.New(cfg)
 }
 
 // instanceFromEnv reads the per-installation identity (INSTANCE_NAME,

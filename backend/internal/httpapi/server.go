@@ -49,6 +49,7 @@ import (
 	"hycanvas/backend/internal/templates"
 	"hycanvas/backend/internal/uiprefs"
 	"hycanvas/backend/internal/uploads"
+	"hycanvas/backend/internal/vectorizer"
 	"hycanvas/backend/internal/webui"
 	"hycanvas/backend/internal/whiteboard"
 	"hycanvas/backend/internal/workspacefonts"
@@ -79,6 +80,7 @@ type Deps struct {
 	Canva          *canva.Service // import from Canva (doc 41); nil = off
 	CanvaImport    *canvaimport.Service
 	AIStudio       *aistudio.Service
+	Vectorizer     *vectorizer.Client // AI redraw model server (VECTORIZER_URL); nil = off
 	Uploads        *uploads.Service
 	Realtime       *realtime.Hub
 	Audience       *audience.Service
@@ -90,7 +92,7 @@ type Deps struct {
 	BulkCreate     *bulkcreate.Service
 	Convert        *convert.Service
 	// Transfer copies or moves designs between workspaces.
-	Transfer      *designtransfer.Service
+	Transfer *designtransfer.Service
 	// BrandCopy copies brand kits between workspaces.
 	BrandCopy     *brandcopy.Service
 	Storage       storage.Driver
@@ -261,6 +263,11 @@ func NewRouter(d Deps) http.Handler {
 			mountAIStream(api, d.AIStudio, d.Accounts)
 			// F40 E04: the public generation API (session or generate-scoped key).
 			mountGenerate(api, d.AIStudio, d.AI, d.Uploads, d.Stock, d.Brand, d.Accounts, d.Persistence, d.Jobs, d.Templates)
+		}
+		if d.Accounts != nil && d.Jobs != nil {
+			// Always mounted: the status route tells the client whether AI
+			// redraw is configured (a nil Vectorizer answers "not available").
+			mountVectorizer(api, d.Vectorizer, d.Accounts, d.Jobs)
 		}
 		if d.Accounts != nil && d.AI != nil {
 			mountAI(api, d.AI, d.Accounts, d.Uploads)

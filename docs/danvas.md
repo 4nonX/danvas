@@ -27,6 +27,7 @@ The other pages in this folder are HyScaler's documentation of HyCanvas and desc
   - [Replace object](#replace-object)
   - [Cropping](#cropping)
   - [Vectorize and Make editable](#vectorize-and-make-editable)
+    - [AI redraw](#ai-redraw)
   - [Remove background](#remove-background)
   - [Color](#color)
   - [Units and exact sizes](#units-and-exact-sizes)
@@ -281,6 +282,16 @@ On an image, the middle handles move the frame over the picture: drag the left h
 
 - **Vectorize** traces a raster image into editable vector shapes, with accurate straight edges and kept thin lines. An optional step upscales the image four times in the browser (Real-ESRGAN) before tracing, which helps with small or blurry sources.
 - **Make editable** turns a placed SVG image into editable shapes in place, keeping its exact position, fit and crop. Text in the SVG is taken over for any font, and outlined text arrives as letter shapes.
+
+#### AI redraw
+
+When the instance's operator runs an image-to-SVG model, the Vectorize panel offers a second method next to **Trace**: **AI redraw**. Tracing outlines each colour region, which is faithful but gives stacked colour shapes. A redraw asks the model to draw the image again as separate shapes, which often suits logos, charts and diagrams better. A model can also get things wrong (a letter, a small detail, a colour), so the result is shown first, with **Vector** and **Original** to compare, and replaces the image only on **Convert to vector**. Undo brings the image back.
+
+- Choose **Graphic** for logos, charts and diagrams, **Photo** for photos and detailed artwork (a higher sampling temperature, which keeps the model from repeating itself).
+- **Redraw** sends the image exactly as it shows on the canvas (crop, fit, mask and adjustments included). A redraw can take a minute or more; **Stop waiting** stops watching it, and the server finishes it in the background. Each person has one redraw at a time.
+- The result sits in a frame the size of the image, so nothing the model drew past the edges shows.
+
+Setting it up (operator): run the model on a GPU server, for example `baidu/Unlimited-SVG` with vLLM as its README describes, but listening on an address the danvas server can reach (`--host` on a private network, not 127.0.0.1 when danvas runs elsewhere or in Docker). Then set `VECTORIZER_URL` to its OpenAI-compatible base URL including `/v1`, for example `http://gpu-box:10000/v1`, and restart. Optional: `VECTORIZER_MODEL` (the served model name, default `Unlimited-SVG`), `VECTORIZER_TIMEOUT` (default `10m`) and `VECTORIZER_CONCURRENCY` (redraws sent to the model at once, default 1, which matches a server started with `--max-num-seqs 1`). There is no key setting, so keep the model server off the public internet. Who may use it follows the workspace's AI permission.
 
 ### Remove background
 

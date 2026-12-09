@@ -12,8 +12,9 @@ import { useEditor } from "@/store/editor";
 import { userMessage } from "@/lib/errors";
 import { tr } from "@/lib/i18n";
 import { imageAssets } from "@/lib/assetProvider";
-import { vectorizeImageNode, type VectorizeResult } from "@/lib/vectorize";
+import { isSvgImageNode, vectorizeImageNode, type VectorizeResult } from "@/lib/vectorize";
 import { contourToPathData } from "@/lib/vectorize/trace";
+import { redrawImageNode, vectorizerAvailable, type RedrawProgress, type RedrawResult } from "@/lib/vectorize/redraw";
 import { AnimateSection, ImageEffectsSection, NodeEffects, TextEffectPicker } from "./PropertiesPanel";
 import { useDocRev } from "@/lib/useDocRev";
 
@@ -58,10 +59,25 @@ export function ImageEditPanel({ workspaceId }: { workspaceId: string | null }) 
 
 const COLOR_STEPS: (number | "auto")[] = ["auto", 1, 2, 3, 4, 6, 8];
 
+/** Whether this server offers AI redraw (asked once per page load). */
+function useVectorizerAvailable(): boolean {
+  const [ok, setOk] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void vectorizerAvailable().then((v) => { if (live) setOk(v); });
+    return () => { live = false; };
+  }, []);
+  return ok;
+}
+
 /** Trace the selected image into editable vector layers (lib/vectorize):
- *  live preview, colour count, detail, background removal, then replace. */
-export function VectorizePanel() {
+ *  live preview, colour count, detail, background removal, then replace.
+ *  When the server runs an image-to-SVG model, the image can instead be
+ *  redrawn by it (lib/vectorize/redraw), on request and with a review step. */
+export function VectorizePanel({ workspaceId }: { workspaceId: string | null }) {
   const node = useSingleNode();
+  const canRedraw = useVectorizerAvailable() && !!workspaceId;
+  const [method, setMethod] = useState<"trace" | "redraw">("trace");
   const [colors, setColors] = useState<number | "auto">("auto");
   const [detail, setDetail] = useState(0.6);
   const [removeBg, setRemoveBg] = useState(false);
@@ -71,9 +87,11 @@ export function VectorizePanel() {
   const runId = useRef(0);
 
   const isImage = node?.type === "image";
-  const key = isImage && node ? `${node.id}|${colors}|${detail}|${removeBg}|${enhance}` : "";
+  const svgSource = isImage && !!node && isSvgImageNode(useEditor.getState().doc, node);
+  const redrawing = canRedraw && !svgSource && method === "redraw";
+  const key = isImage && node && !redrawing ? `${node.id}|${colors}|${detail}|${removeBg}|${enhance}` : "";
   useEffect(() => {
-    if (!isImage || !node) return;
+    if (!isImage || !node || redrawing) return;
     const id = ++runId.current;
     const t = setTimeout(() => {
       setState((s) => ({ ...s, key, progress: 0.01 }));
@@ -89,6 +107,20 @@ export function VectorizePanel() {
   }, [key]);
 
   if (!node || !isImage) return <Hint text={tr("editor.select_a_single_image_first")} />;
+  const methodSwitch = canRedraw && !svgSource ? (
+    <div className="flex gap-1 rounded-lg bg-neutral-100 p-0.5" role="tablist" aria-label={tr("editor.vectorize_method")}>
+      <button type="button" role="tab" aria-selected={method === "trace"} className={methodTab(method === "trace")} onClick={() => setMethod("trace")}>{tr("editor.vectorize_trace")}</button>
+      <button type="button" role="tab" aria-selected={method === "redraw"} className={methodTab(method === "redraw")} onClick={() => setMethod("redraw")}>{tr("editor.vectorize_redraw")}</button>
+    </div>
+  ) : null;
+  if (redrawing && workspaceId) {
+    return (
+      <div className="flex flex-col gap-4">
+        {methodSwitch}
+        <RedrawSection key={node.id} node={node} workspaceId={workspaceId} />
+      </div>
+    );
+  }
   const busy = state.key !== key || state.progress < 1;
   const result = state.key === key ? state.result : null;
   const traced = result?.kind === "traced" ? result : null;
@@ -107,6 +139,7 @@ export function VectorizePanel() {
 
   return (
     <div className="flex flex-col gap-4">
+      {methodSwitch}
       <div className="flex gap-1 rounded-lg bg-neutral-100 p-0.5">
         <button type="button" className={tab(view === "vector")} onClick={() => setView("vector")}>{tr("editor.vector")}</button>
         <button type="button" className={tab(view === "original")} onClick={() => setView("original")}>{tr("editor.original")}</button>
@@ -194,5 +227,121 @@ export function VectorizePanel() {
       </button>
       <p className="text-[11px] leading-snug text-neutral-400">{tr("editor.vectorize_hint")}</p>
     </div>
+  );
+}
+
+const methodTab = (on: boolean) => `h-7 flex-1 rounded-md text-xs font-medium transition ${on ? "bg-surface text-neutral-800 shadow-sm" : "text-neutral-500 hover:text-neutral-700"}`;
+
+type RedrawState =
+  | { phase: "idle" }
+  | { phase: "running"; progress: RedrawProgress }
+  | { phase: "done"; result: RedrawResult }
+  | { phase: "error"; message: string };
+
+/** The AI redraw method: runs only when asked (each run takes the model
+ *  server's GPU time), shows the result for review, then replaces the image.
+ *  Keyed by the node, so selecting another image starts over. */
+function RedrawSection({ node, workspaceId }: { node: Node; workspaceId: string }) {
+  const [photo, setPhoto] = useState(false);
+  const [state, setState] = useState<RedrawState>({ phase: "idle" });
+  const [view, setView] = useState<"vector" | "original">("vector");
+  const run = useRef(0);
+  // Leaving the panel stops polling; the server still finishes the job.
+  useEffect(() => () => { run.current++; }, []);
+
+  const start = () => {
+    const id = ++run.current;
+    const live = () => run.current === id;
+    setState({ phase: "running", progress: { stage: "sending" } });
+    void redrawImageNode(workspaceId, useEditor.getState().doc, node, { photo }, (p) => { if (live()) setState({ phase: "running", progress: p }); }, () => !live())
+      .then((result) => {
+        if (!live() || !result) return;
+        setState(result.nodes.length ? { phase: "done", result } : { phase: "error", message: tr("editor.redraw_empty") });
+      })
+      .catch((e: unknown) => { if (live()) setState({ phase: "error", message: userMessage(e, tr("errors.redraw_failed")) }); });
+  };
+  const stop = () => {
+    run.current++;
+    setState({ phase: "idle" });
+  };
+
+  const assetId = (node as unknown as { source?: { assetId?: string } }).source?.assetId;
+  const srcUrl = assetId ? imageAssets.url(assetId) : null;
+  const result = state.phase === "done" ? state.result : null;
+  const running = state.phase === "running";
+  const seg = (on: boolean) => `h-7 flex-1 rounded-md text-xs font-medium transition ${on ? "bg-brand-600 text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"}`;
+  const progressText = state.phase !== "running" ? "" : state.progress.stage === "sending"
+    ? tr("editor.redraw_sending")
+    : state.progress.stage === "queued"
+      ? tr("editor.redraw_queued")
+      : tr("editor.redraw_drawing", { kb: Math.max(1, Math.round(state.progress.received / 1024)) });
+
+  return (
+    <>
+      {result && (
+        <div className="flex gap-1 rounded-lg bg-neutral-100 p-0.5">
+          <button type="button" className={methodTab(view === "vector")} onClick={() => setView("vector")}>{tr("editor.vector")}</button>
+          <button type="button" className={methodTab(view === "original")} onClick={() => setView("original")}>{tr("editor.original")}</button>
+        </div>
+      )}
+      <div
+        className="relative grid aspect-square w-full place-items-center overflow-hidden rounded-xl border border-neutral-200"
+        style={{ backgroundImage: "conic-gradient(#e5e7eb 25%, #fff 0 50%, #e5e7eb 0 75%, #fff 0)", backgroundSize: "16px 16px" }}
+      >
+        {result && view === "vector" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={result.previewUrl} alt="" className="max-h-full max-w-full object-contain" />
+        ) : srcUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={srcUrl} alt="" className={`max-h-full max-w-full object-contain ${running ? "opacity-50" : ""}`} />
+        ) : null}
+        {running && (
+          <div className="absolute inset-x-3 bottom-3 flex flex-col gap-1.5">
+            <p className="self-center rounded-md bg-white/90 px-2 py-0.5 text-[11px] text-neutral-600" aria-live="polite">{progressText}</p>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/80">
+              <div className="h-full w-1/3 animate-pulse rounded-full bg-brand-600" />
+            </div>
+          </div>
+        )}
+      </div>
+      {state.phase === "error" && <p className="text-xs text-red-600">{state.message}</p>}
+      {result && (
+        <>
+          <p className="text-[11px] text-neutral-500">{tr("editor.redraw_stats", { count: result.shapes })}</p>
+          <p className="rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-snug text-amber-800">{tr("editor.redraw_review")}</p>
+        </>
+      )}
+      <div>
+        <div className="mb-1.5 text-xs font-medium text-neutral-600">{tr("editor.redraw_content")}</div>
+        <div className="flex gap-1">
+          <button type="button" disabled={running} className={seg(!photo)} onClick={() => setPhoto(false)}>{tr("editor.redraw_graphic")}</button>
+          <button type="button" disabled={running} className={seg(photo)} onClick={() => setPhoto(true)}>{tr("editor.redraw_photo")}</button>
+        </div>
+        <p className="mt-0.5 text-[11px] leading-snug text-neutral-400">{tr("editor.redraw_content_hint")}</p>
+      </div>
+      {running ? (
+        <button type="button" onClick={stop} className="h-9 rounded-lg border border-neutral-200 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50">
+          {tr("editor.redraw_stop")}
+        </button>
+      ) : result ? (
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => useEditor.getState().replaceImageWithNodes(node.id, result.nodes)}
+            className="h-9 rounded-lg bg-brand-600 text-sm font-semibold text-white transition hover:bg-brand-700"
+          >
+            {tr("editor.convert_to_vector")}
+          </button>
+          <button type="button" onClick={start} className="h-9 rounded-lg border border-neutral-200 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50">
+            {tr("editor.redraw_again")}
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={start} className="h-9 rounded-lg bg-brand-600 text-sm font-semibold text-white transition hover:bg-brand-700">
+          {tr("editor.redraw_start")}
+        </button>
+      )}
+      <p className="text-[11px] leading-snug text-neutral-400">{tr("editor.redraw_hint")}</p>
+    </>
   );
 }

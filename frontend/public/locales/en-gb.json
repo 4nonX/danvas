@@ -83,6 +83,7 @@
   "editor.vectorize_stats": "{colors} colours · {paths} shapes · {anchors} points",
   "editor.remove_background_color": "Remove background colour",
   "editor.vectorize_hint": "Works best on logos, icons and flat illustrations. The image is replaced by a group of vector shapes, one per colour; undo brings the image back.",
+  "editor.redraw_review": "An AI model drew this again, so details, text and colours can differ from the original. Compare it with the original before converting.",
   "dashboard.print_profiles_hint": "ICC profiles for everyone in this workspace: CMYK print files (PDF, TIFF, EPS) are made through them and exact print colours are shown on screen through them. Owners and admins add them.",
   "editor.tiff_desc": "Print-ready image in CMYK or RGB with the colour profile embedded",
   "editor.print_color": "Colour",

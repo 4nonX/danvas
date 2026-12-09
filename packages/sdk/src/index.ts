@@ -53,6 +53,19 @@ export interface JobStatusView<R = unknown> {
   updatedAt: string;
 }
 
+/** Interim result of an AI redraw job while it runs: waiting for a free
+ *  model slot, then how many bytes of the drawing have streamed in. */
+export interface AiVectorizeProgress {
+  stage: "queued" | "drawing";
+  received: number;
+}
+
+/** Result payload of a completed AI redraw job: the model's SVG document, in
+ *  the coordinates of the 2048 x 2048 input square. */
+export interface AiVectorizeResult {
+  svg: string;
+}
+
 /** Result payload of a completed video export job. */
 export interface VideoExportResult {
   key: string;
@@ -2734,6 +2747,20 @@ export class HyCanvasClient {
    *  nodes so the result stays fully editable (no rasterization). */
   aiDesignSvg(input: { workspaceId: string; designType: string; prompt: string; width?: number; height?: number }): Promise<{ title: string; width: number; height: number; svg: string }> {
     return this.request("POST", "/v1/ai/design-svg", input);
+  }
+  /** Whether this server offers AI redraw in the Vectorize panel (an
+   *  image-to-SVG model the operator runs, set with VECTORIZER_URL). */
+  aiVectorizeStatus(): Promise<{ available: boolean }> {
+    return this.request("GET", "/v1/ai/vectorize/status");
+  }
+  /** Redraw an image as an editable SVG on the operator's image-to-SVG model.
+   *  `image` is a PNG or JPEG data URL of exactly 2048 x 2048 pixels (the
+   *  model's input square). Poll the job via getJob: while it runs the result
+   *  is an AiVectorizeProgress, when done an AiVectorizeResult. Answers 409
+   *  `vectorizer_not_configured` when the server has no model, and 429
+   *  `vectorize_busy` while one of the caller's redraws is still running. */
+  aiVectorize(input: { workspaceId: string; image: string; photo?: boolean }): Promise<{ jobId: string }> {
+    return this.request("POST", "/v1/ai/vectorize", input);
   }
   // Session history (FR-9 / FR-27).
   listAiSessions(designId: string): Promise<{ sessions: AiSessionView[] }> {

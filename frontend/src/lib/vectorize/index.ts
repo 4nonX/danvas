@@ -54,13 +54,34 @@ function assetIsSvg(doc: DesignFile, assetId: string): boolean {
 }
 
 /** SVG user-space box from viewBox, else width/height. */
-function svgBox(svg: string): { x: number; y: number; w: number; h: number } | null {
+export function svgBox(svg: string): { x: number; y: number; w: number; h: number } | null {
   const root = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? "";
   const vb = /viewBox\s*=\s*["']([^"']+)["']/i.exec(root)?.[1]?.trim().split(/[\s,]+/).map(Number);
   if (vb && vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0) return { x: vb[0], y: vb[1], w: vb[2], h: vb[3] };
   const w = parseFloat(/\bwidth\s*=\s*["']([\d.]+)/i.exec(root)?.[1] ?? "");
   const h = parseFloat(/\bheight\s*=\s*["']([\d.]+)/i.exec(root)?.[1] ?? "");
   return w > 0 && h > 0 ? { x: 0, y: 0, w, h } : null;
+}
+
+/** Whether the image node shows an SVG asset (converted exactly, never
+ *  traced or redrawn). */
+export function isSvgImageNode(doc: DesignFile, node: Node): boolean {
+  const assetId = (node as unknown as ImageLike).source?.assetId;
+  return !!assetId && assetIsSvg(doc, assetId);
+}
+
+/** A one-node document: the node at the origin, upright, fully opaque and
+ *  without effects, so it renders exactly as the image itself shows. */
+export function singleNodeDoc(doc: DesignFile, node: Node): DesignFile {
+  const w = node.size.width, h = node.size.height;
+  const clone = structuredClone(node) as Node & { opacity: number; effects?: unknown[]; blendMode?: string };
+  clone.transform = { ...clone.transform, x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
+  clone.opacity = 1;
+  delete clone.effects;
+  clone.blendMode = "normal" as never;
+  const page = { ...doc.pages[0], id: "vectorize", width: w, height: h, children: [clone] } as DesignFile["pages"][number];
+  delete (page as { background?: unknown }).background;
+  return { ...doc, pages: [page] } as DesignFile;
 }
 
 /** Exact conversion of an SVG image: its shapes, mapped the way the engine
@@ -133,15 +154,8 @@ export async function vectorizeImageNode(
   if (!natW || !natH) throw new Error("image not loaded yet");
   const plan = planRaster(w, h, natW * (img.crop?.width ?? 1), natH * (img.crop?.height ?? 1));
 
-  // A one-node document: the node at the origin, upright, fully opaque.
-  const clone = structuredClone(node) as Node & { opacity: number; effects?: unknown[]; blendMode?: string };
-  clone.transform = { ...clone.transform, x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 };
-  clone.opacity = 1;
-  delete clone.effects;
-  clone.blendMode = "normal" as never;
-  const page = { ...doc.pages[0], id: "vectorize", width: w, height: h, children: [clone] } as DesignFile["pages"][number];
-  delete (page as { background?: unknown }).background;
-  const tmp = { ...doc, pages: [page] } as DesignFile;
+  const tmp = singleNodeDoc(doc, node);
+  const clone = tmp.pages[0].children[0];
 
   // Render at the source resolution and enlarge here with a bicubic filter:
   // the canvas would enlarge bilinearly, whose faceted edges make traced
