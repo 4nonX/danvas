@@ -2,6 +2,17 @@
 
 All notable changes to danvas are listed here, newest first. Versions follow the `VERSION` file. After 0.1.10 no part of a version goes past 9: the next release is 0.2.0. Self-hosters upgrade by swapping the binary; every release keeps existing designs openable (see the zero data loss rules in `CLAUDE.md`).
 
+## 2.0.2 (2026-12-25)
+
+### Security
+
+- **Current Go, libraries and Debian packages.** The backend is built with Go 1.27.5 and current versions of its modules for networking, cryptography, images, text and compression; the frontend uses DOMPurify 3.5 and Next.js 16.4.6; the image takes in Debian's latest security fixes. The versions before had publicly known security holes, rated high at most for those that have a fix. They were found by comparing version numbers; whether they could be used against danvas was not tested.
+- Holes that Debian 12 has not fixed yet, among them one rated critical in ffmpeg, remain in the image until Debian publishes a fix.
+
+### Upgrading
+
+- No schema change and no migration.
+
 ## 2.0.1 (2026-12-09)
 
 ### Added
