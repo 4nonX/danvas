@@ -40,7 +40,7 @@ RUN node scripts/fetch-bg-model.mjs /out
 # ---------------------------------------------------------------------------
 # Stage 3: build the Go backend binary
 # ---------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS backend
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
